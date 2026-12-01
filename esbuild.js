@@ -54,6 +54,28 @@ function buildHooks() {
     outdir: path.join(__dirname, 'dist', 'hooks'),
     banner: { js: '#!/usr/bin/env node' },
   });
+  // The generic hook script other CLIs run (Codex, Antigravity): its own build,
+  // so it lands at dist/hooks/agent-hook.js rather than under a common outbase.
+  require('esbuild').buildSync({
+    entryPoints: [
+      path.join(
+        __dirname,
+        'server',
+        'src',
+        'providers',
+        'hook',
+        'shared',
+        'hooks',
+        'agent-hook.ts',
+      ),
+    ],
+    bundle: true,
+    platform: 'node',
+    target: 'node18',
+    format: 'cjs',
+    outdir: path.join(__dirname, 'dist', 'hooks'),
+    banner: { js: '#!/usr/bin/env node' },
+  });
   console.log('✓ Built hooks/ → dist/hooks/');
 }
 

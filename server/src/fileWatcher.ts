@@ -1038,9 +1038,12 @@ export function adoptExternalSessionFromHook(
 
   persistAgents: () => void,
   onAgentCreated?: (agent: AgentState) => void,
+  /** Hooks-only agents of another CLI: its id and the name shown before the
+   *  directory in the agent's label ("Codex · Atelier"). */
+  provider?: { id: string; label: string },
 ): void {
   if (transcriptPath) {
-    // File-based provider (Claude, Codex): adopt with JSONL file watching
+    // File-based provider (Claude): adopt with JSONL file watching
     // Guard: don't adopt if file is already tracked by an agent
     for (const agent of agents.values()) {
       if (pathsMatch(agent.jsonlFile, transcriptPath)) return;
@@ -1083,8 +1086,12 @@ export function adoptExternalSessionFromHook(
   } else {
     // Hooks-only provider (OpenCode, Copilot): no transcript file, all state from hooks
     const id = nextAgentIdRef.current++;
-    const directoryName =
-      directoryNameResolver?.({ cwd }) ?? (cwd ? path.basename(cwd) : undefined);
+    const dirName = directoryNameResolver?.({ cwd }) ?? (cwd ? path.basename(cwd) : undefined);
+    const directoryName = provider
+      ? dirName
+        ? `${provider.label} \u00b7 ${dirName}`
+        : provider.label
+      : dirName;
     const agent = createAgentState({
       id,
       sessionId,
@@ -1095,6 +1102,7 @@ export function adoptExternalSessionFromHook(
       hooksOnly: true,
       lastDataAt: Date.now(),
       directoryName,
+      providerId: provider?.id,
     });
     assignPaletteIfNeeded(agent, agents);
     agents.set(id, agent);

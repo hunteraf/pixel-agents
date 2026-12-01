@@ -38,6 +38,7 @@ interface SessionLifecycleCallbacks {
     sessionId: string,
     transcriptPath: string | undefined,
     cwd: string,
+    providerId: string,
   ) => void;
   /** Called when /clear is detected via hooks (SessionEnd reason=clear + SessionStart source=clear). */
   onSessionClear?: (
@@ -59,6 +60,9 @@ interface SessionLifecycleCallbacks {
 
 export class HookEventHandler {
   private lifecycleCallbacks: SessionLifecycleCallbacks = {};
+  /** Resolves a POSTed provider id to the provider that normalizes its events
+   *  (Codex, Antigravity, ...). Unset or unknown id = the default provider. */
+  private providerResolver?: (providerId: string) => HookProvider | undefined;
 
   /** Highest HookProvider.protocolVersion this handler understands. */
   private static readonly SUPPORTED_PROTOCOL_VERSION = 1;
@@ -102,6 +106,19 @@ export class HookEventHandler {
     );
   }
 
+  /** Route events from other CLIs to their own providers. */
+  setProviderResolver(resolver: (providerId: string) => HookProvider | undefined): void {
+    this.providerResolver = resolver;
+  }
+
+  private providerFor(providerId: string): HookProvider {
+    if (providerId === this.provider.id) return this.provider;
+    const p = this.providerResolver?.(providerId);
+    return p && p.protocolVersion === HookEventHandler.SUPPORTED_PROTOCOL_VERSION
+      ? p
+      : this.provider;
+  }
+
   /** Set callbacks for session lifecycle events (SessionStart/SessionEnd). */
   setLifecycleCallbacks(callbacks: SessionLifecycleCallbacks): void {
     this.lifecycleCallbacks = callbacks;
@@ -141,9 +158,40 @@ export class HookEventHandler {
     // uses the normalized AgentEvent.kind. Raw `event.*` reads are still allowed in a few
     // places for provider-specific metadata that AgentEvent doesn't capture (transcript_path,
     // cwd for external-session adoption; event-specific teammate identity for routing).
-    const normalized = this.provider.normalizeHookEvent(event);
+    const provider = this.providerFor(_providerId);
+    const normalized = provider.normalizeHookEvent(event);
     if (!normalized) return; // unknown / uninteresting event -- silently drop
     const normEvent = normalized.event;
+    // Providers with their own id field (Antigravity's conversationId) are keyed
+    // by the normalized session id from here on.
+    if (event.session_id !== normalized.sessionId) {
+      event = { ...event, session_id: normalized.sessionId };
+    }
+    // Hooks-only CLIs (Codex, Antigravity): a session already running when the
+    // hooks were installed (or when this server started) never sends
+    // SessionStart. Treat its first event as the start, using its cwd.
+    if (
+      provider !== this.provider &&
+      normEvent.kind !== 'sessionStart' &&
+      normEvent.kind !== 'sessionEnd' &&
+      this.sessionRouter.resolve(event.session_id) === undefined &&
+      !this.sessionRouter.hasPending(event.session_id) &&
+      ![...this.agents.values()].some((a) => a.sessionId === event.session_id)
+    ) {
+      const cwd =
+        typeof event.cwd === 'string'
+          ? event.cwd
+          : Array.isArray(event.workspacePaths) && typeof event.workspacePaths[0] === 'string'
+            ? (event.workspacePaths[0] as string)
+            : '';
+      if (cwd) {
+        this.sessionRouter.storePending(event.session_id, {
+          sessionId: event.session_id,
+          transcriptPath: undefined,
+          cwd,
+        });
+      }
+    }
     const eventName = event.hook_event_name; // retained for logs only
     // CI / e2e diagnostic: see agentStateStore.ts debugLogBroadcast comment.
     if (process.env['PIXEL_AGENTS_DEBUG_LOG']) {
@@ -276,6 +324,7 @@ export class HookEventHandler {
         pending.sessionId,
         pending.transcriptPath,
         pending.cwd,
+        _providerId,
       );
       // Re-process this event now that the agent exists
       this.handleEvent(_providerId, event);
@@ -329,16 +378,16 @@ export class HookEventHandler {
       case 'sessionEnd':
         return this.handleSessionEnd(normEvent, agent, agentId);
       case 'toolStart':
-        return this.handlePreToolUse(normEvent, agent, agentId);
+        return this.handlePreToolUse(normEvent, agent, agentId, provider);
       case 'toolEnd':
         // Both PostToolUse and PostToolUseFailure normalize to toolEnd. Distinguishing
         // them inside handlers would require extra info; the existing behavior was
         // identical for both (agentToolDone + clear currentHookToolId), so one branch suffices.
         return this.handlePostToolUse(agent, agentId);
       case 'subagentStart':
-        return this.provider.team ? this.handleSubagentStart(event, agent, agentId) : undefined;
+        return provider.team ? this.handleSubagentStart(event, agent, agentId) : undefined;
       case 'subagentEnd':
-        return this.provider.team ? this.handleSubagentStop(normEvent, agent, agentId) : undefined;
+        return provider.team ? this.handleSubagentStop(normEvent, agent, agentId) : undefined;
       case 'permissionRequest':
         // Handles BOTH the PermissionRequest hook AND the Notification(permission_prompt)
         // hook -- normalizeHookEvent collapses them into one event kind.
@@ -352,7 +401,7 @@ export class HookEventHandler {
         // Handles TeammateIdle AND TaskCompleted -- both normalize here. The normalized
         // `reason` field discriminates; the team-provider's extractTeammateNameFromEvent(raw)
         // still routes to the specific teammate. (TaskCreated normalizes to null in the provider.)
-        if (!this.provider.team) return;
+        if (!provider.team) return;
         if (normEvent.reason === 'completed') {
           return this.handleTaskCompleted(event, agentId);
         }
@@ -413,10 +462,11 @@ export class HookEventHandler {
     normEvent: Extract<AgentEvent, { kind: 'toolStart' }>,
     agent: AgentState,
     agentId: number,
+    provider: HookProvider = this.provider,
   ): void {
     const toolName = normEvent.toolName;
     const toolInput = (normEvent.input as Record<string, unknown> | undefined) ?? {};
-    const status = this.provider.formatToolStatus(toolName, toolInput);
+    const status = provider.formatToolStatus(toolName, toolInput);
     const hookToolId = `hook-${Date.now()}`;
 
     // Track for PostToolUse/SubagentStart correlation (always, even if suppressed below).
@@ -425,7 +475,7 @@ export class HookEventHandler {
     agent.currentHookToolId = hookToolId;
     agent.currentHookToolName = toolName;
     agent.currentHookIsTeammateSpawn =
-      this.provider.team?.isTeammateSpawnCall(toolName, toolInput) ?? false;
+      provider.team?.isTeammateSpawnCall(toolName, toolInput) ?? false;
 
     // When a lead has inline teammates, hook tool events are ambiguous (could be
     // from the lead or any teammate -- they share session_id). Suppress hook-originated

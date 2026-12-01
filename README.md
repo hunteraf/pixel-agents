@@ -113,6 +113,21 @@ The printed URL carries a `?token=`. Without it you can watch the office in a so
 
 Only devices on your tailnet can reach it.
 
+### Codex and Antigravity agents
+
+Pixel Agents can also show Codex (CLI and desktop app) and Google Antigravity (`agy` and the app) sessions, as hooks-only characters labelled with the CLI's name ("Codex · my-project"). Their hooks are installed explicitly:
+
+```bash
+pixel-agents hooks install codex antigravity
+pixel-agents hooks status
+pixel-agents hooks uninstall codex antigravity
+```
+
+- **Codex**: adds entries to `~/.codex/hooks.json`. Codex asks you to review new hooks once; approve them in Codex (`/hooks`).
+- **Antigravity**: adds a `pixel-agents` hook to `~/.gemini/config/hooks.json`, next to any hooks you already have.
+
+The hook only reports events to the local server: it prints nothing, so it never allows or blocks a tool. A one-time `.pixel-agents.backup` of an existing hooks file is kept. Launching these CLIs from the office, conversation history and context bars are still Claude-only. Antigravity has no session-end event, so close its character with × when you're done.
+
 ## Customizing the Office
 
 ### Layout

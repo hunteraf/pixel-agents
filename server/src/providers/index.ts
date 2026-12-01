@@ -12,7 +12,9 @@
  */
 
 import type { HookProvider } from '../../../core/src/provider.js';
+import { antigravityProvider } from './hook/antigravity/antigravity.js';
 import { claudeProvider } from './hook/claude/claude.js';
+import { codexProvider } from './hook/codex/codex.js';
 
 export { claudeProvider };
 export { copyHookScript } from './hook/claude/claudeHookInstaller.js';
@@ -21,6 +23,18 @@ export { copyHookScript } from './hook/claude/claudeHookInstaller.js';
  *  over this at the webviewReady handshake (one ask per provider that needs
  *  one) and `hooksConsentResponse` resolves its provider id against it. */
 export const hookProviders: readonly HookProvider[] = [claudeProvider];
+
+/** Hooks-only providers for other CLIs. They are NOT in `hookProviders` (the
+ *  in-app consent gate only knows Claude); their hooks are installed
+ *  explicitly with `pixel-agents hooks install <id>`. Their events are routed
+ *  by id through `eventProviderById`. */
+export { antigravityProvider, codexProvider };
+export const externalHookProviders: readonly HookProvider[] = [codexProvider, antigravityProvider];
+
+/** Provider that normalizes events POSTed to /api/hooks/:providerId. */
+export function eventProviderById(id: string): HookProvider | undefined {
+  return [...hookProviders, ...externalHookProviders].find((p) => p.id === id);
+}
 
 /** Resolve a wire-supplied provider id, or undefined for an unknown one —
  *  the caller writes nothing on undefined (fail-closed, like a junk choice). */

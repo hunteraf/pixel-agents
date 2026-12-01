@@ -41,6 +41,7 @@ import type { HookEvent } from './hookEventHandler.js';
 import { HookEventHandler } from './hookEventHandler.js';
 import { assignPaletteIfNeeded } from './paletteAssigner.js';
 import { PathSet, pathsMatch } from './pathKey.js';
+import { eventProviderById } from './providers/index.js';
 import { SessionRouter } from './sessionRouter.js';
 import { SubagentWatch } from './subagentWatch.js';
 import { cancelPermissionTimer, cancelWaitingTimer } from './timerManager.js';
@@ -162,10 +163,34 @@ export class AgentRuntime {
       this.watchAllSessions,
     );
 
+    this.hookEventHandler.setProviderResolver(eventProviderById);
+
     // Wire hook lifecycle callbacks to shared agent operations
     this.hookEventHandler.setLifecycleCallbacks({
-      onExternalSessionDetected: (sessionId, transcriptPath, cwd) => {
+      onExternalSessionDetected: (sessionId, transcriptPath, cwd, providerId) => {
         const projectDir = transcriptPath ? path.dirname(transcriptPath) : cwd;
+        // Another CLI (Codex, Antigravity): its hooks were installed on purpose
+        // with `pixel-agents hooks install`, which is the opt-in -- adopt it as a
+        // hooks-only agent wherever it runs, labelled with the CLI's name.
+        const other = providerId !== provider.id ? eventProviderById(providerId) : undefined;
+        if (other) {
+          adoptExternalSessionFromHook(
+            sessionId,
+            undefined,
+            cwd,
+            this.knownJsonlFiles,
+            this.store.nextAgentId,
+            this.store,
+            this.fileWatchers,
+            this.pollingTimers,
+            this.waitingTimers,
+            this.permissionTimers,
+            () => this.store.persist(),
+            (agent) => this.registerAgent(agent.sessionId, agent.id),
+            { id: other.id, label: other.displayName },
+          );
+          return;
+        }
         // Teammate session of a tracked lead? Attach it as a teammate character
         // instead of adopting a generic external agent -- and regardless of the
         // Watch All Sessions setting: tracking the lead is the opt-in for its

@@ -35,6 +35,18 @@ import {
 } from './constants.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
 import {
+  antigravityHooksFile,
+  areAntigravityHooksInstalled,
+  installAntigravityHooks,
+  uninstallAntigravityHooks,
+} from './providers/hook/antigravity/antigravity.js';
+import {
+  areCodexHooksInstalled,
+  codexHooksFile,
+  installCodexHooks,
+  uninstallCodexHooks,
+} from './providers/hook/codex/codex.js';
+import {
   claudeProvider,
   copyHookScript,
   hookProviderById,
@@ -149,7 +161,12 @@ Options:
                         (e.g. to update it) leaves agents running
   --pty-host-socket <path>
                         That process's socket (implies --pty-host)
-  --help                Show this help message`);
+  --help                Show this help message
+
+Other CLIs (hooks-only agents):
+  pixel-agents hooks install <codex|antigravity>...
+  pixel-agents hooks uninstall <codex|antigravity>...
+  pixel-agents hooks status`);
       process.exit(0);
     }
   }
@@ -267,7 +284,70 @@ async function openTerminalSessions(args: CliArgs, distRoot: string): Promise<Te
 
 // ── Main ──────────────────────────────────────────────────────
 
+/** `pixel-agents hooks <install|uninstall|status> [codex] [antigravity]`:
+ *  install the hooks of the other CLIs the office can show. Explicit, never
+ *  done by the server on its own. */
+function runHooksCommand(argv: string[]): number {
+  const [action, ...ids] = argv;
+  const packageRoot = path.dirname(__dirname);
+  const all: Record<
+    string,
+    { install(): void; uninstall(): void; installed(): boolean; file: string }
+  > = {
+    codex: {
+      install: () => installCodexHooks(packageRoot),
+      uninstall: uninstallCodexHooks,
+      installed: areCodexHooksInstalled,
+      file: codexHooksFile(),
+    },
+    antigravity: {
+      install: () => installAntigravityHooks(packageRoot),
+      uninstall: uninstallAntigravityHooks,
+      installed: areAntigravityHooksInstalled,
+      file: antigravityHooksFile(),
+    },
+  };
+  if (action === 'status' || !action) {
+    for (const [id, p] of Object.entries(all)) {
+      console.log(`${id.padEnd(12)} ${p.installed() ? 'installed' : 'not installed'}  (${p.file})`);
+    }
+    return 0;
+  }
+  if ((action !== 'install' && action !== 'uninstall') || ids.length === 0) {
+    console.error('Usage: pixel-agents hooks <install|uninstall|status> <codex|antigravity>...');
+    return 1;
+  }
+  let code = 0;
+  for (const id of ids) {
+    const p = all[id];
+    if (!p) {
+      console.error(`Unknown CLI "${id}" (known: ${Object.keys(all).join(', ')})`);
+      code = 1;
+      continue;
+    }
+    try {
+      if (action === 'install') p.install();
+      else p.uninstall();
+      console.log(
+        `${id}: ${action === 'install' ? 'hooks installed in' : 'hooks removed from'} ${p.file}`,
+      );
+      if (action === 'install' && id === 'codex') {
+        console.log(
+          '  Codex asks you to review new hooks once: open Codex and approve them (/hooks).',
+        );
+      }
+    } catch (e) {
+      console.error(`${id}: ${e instanceof Error ? e.message : String(e)}`);
+      code = 1;
+    }
+  }
+  return code;
+}
+
 async function main(): Promise<void> {
+  if (process.argv[2] === 'hooks') {
+    process.exit(runHooksCommand(process.argv.slice(3)));
+  }
   let args: CliArgs;
   try {
     args = parseArgs(process.argv.slice(2));
