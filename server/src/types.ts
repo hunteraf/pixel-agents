@@ -44,6 +44,9 @@ export interface AgentState {
   providerId?: string;
   /** Set when SessionEnd(reason=clear) fires; cleared when SessionStart(source=clear) reassigns */
   pendingClear?: boolean;
+  /** Hooks-only agents: the finished tool still shown as the latest action
+   *  (cleared by the next PreToolUse or the turn's end). */
+  lingeringHookToolId?: string;
   /** Hook-generated tool ID for PreToolUse/PostToolUse correlation */
   currentHookToolId?: string;
   /** Tool name from the most recent PreToolUse, used to correlate a later SubagentStart

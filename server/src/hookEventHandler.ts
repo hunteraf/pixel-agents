@@ -469,6 +469,17 @@ export class HookEventHandler {
     const status = provider.formatToolStatus(toolName, toolInput);
     const hookToolId = `hook-${Date.now()}`;
 
+    // A hooks-only agent's previous tool stayed on screen (handlePostToolUse);
+    // the new one replaces it.
+    if (agent.lingeringHookToolId) {
+      this.agents.broadcast({
+        type: 'agentToolDone',
+        id: agentId,
+        toolId: agent.lingeringHookToolId,
+      });
+      agent.lingeringHookToolId = undefined;
+    }
+
     // Track for PostToolUse/SubagentStart correlation (always, even if suppressed below).
     // currentHookIsTeammateSpawn is the authoritative teammate-vs-subagent discriminator.
     // It is NOT cleared in PostToolUse to survive the PostToolUse-before-SubagentStart race.
@@ -516,6 +527,17 @@ export class HookEventHandler {
    * to serve as a confirmation event for pending external sessions.
    */
   private handlePostToolUse(agent: AgentState, agentId: number): void {
+    // Hooks-only agents (Codex, Antigravity) have no transcript to keep a tool
+    // on screen: their tools end milliseconds after they start, so ending the
+    // tool here would hide its label before it ever draws. Keep it as the
+    // agent's latest action until the next tool starts or the turn ends
+    // (markAgentWaiting clears every tool).
+    if (agent.hooksOnly && agent.currentHookToolId) {
+      agent.lingeringHookToolId = agent.currentHookToolId;
+      agent.currentHookToolId = undefined;
+      agent.currentHookToolName = undefined;
+      return;
+    }
     if (agent.currentHookToolId) {
       // Suppress tool display when lead has inline teammates (see handlePreToolUse)
       if (!hasInlineTeammates(agentId, this.agents)) {
@@ -806,6 +828,7 @@ export class HookEventHandler {
       }
     }
     this.agents.broadcast({ type: 'agentToolsClear', id: agentId });
+    agent.lingeringHookToolId = undefined;
     // Re-send background agent tools to restore them after the clear.
     // toolName + runInBackground are REQUIRED: without them the webview can't
     // recognize the re-sent tool as a subagent spawn and never recreates the

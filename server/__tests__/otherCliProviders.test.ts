@@ -197,4 +197,24 @@ describe('HookEventHandler routing for other CLIs', () => {
       expect.objectContaining({ type: 'agentToolStart', status: 'Editing files' }),
     );
   });
+
+  it("keeps a hooks-only agent's finished tool on screen until the next one starts", () => {
+    const messages: Array<Record<string, unknown>> = [];
+    agents.on('broadcast', (m) => messages.push(m));
+    const ev = (hookEventName: string, extra: Record<string, unknown> = {}) =>
+      handler.handleEvent('antigravity', {
+        hook_event_name: hookEventName,
+        session_id: 'conv-2',
+        conversationId: 'conv-2',
+        hookEventName,
+        cwd: '/work/app',
+        ...extra,
+      });
+    const call = (name: string) => ({ toolCall: { id: name, name, args: {} } });
+    ev('PreToolUse', call('list_dir'));
+    ev('PostToolUse', call('list_dir'));
+    expect(messages.filter((m) => m.type === 'agentToolDone')).toHaveLength(0);
+    ev('PreToolUse', call('grep_search'));
+    expect(messages.filter((m) => m.type === 'agentToolDone')).toHaveLength(1);
+  });
 });
