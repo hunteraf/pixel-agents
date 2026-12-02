@@ -128,6 +128,10 @@ pixel-agents hooks uninstall codex antigravity
 
 The hook only reports events to the local server: it prints nothing, so it never allows or blocks a tool. A one-time `.pixel-agents.backup` of an existing hooks file is kept. Launching these CLIs from the office, conversation history and context bars are still Claude-only. Antigravity has no session-end event, so close its character with × when you're done.
 
+### Muse
+
+Muse (Meta's desktop app) has no hooks, so on macOS the standalone server watches the Muse process instead: a **Muse** character appears while the app is open, shows _Working_ while it is busy (CPU use), and leaves when you quit it. It can't show what Muse is doing. Turn it off with `PIXEL_AGENTS_MUSE=0`.
+
 ## Customizing the Office
 
 ### Layout

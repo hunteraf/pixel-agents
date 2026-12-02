@@ -34,6 +34,7 @@ import {
   WILDCARD_HOSTNAMES,
 } from './constants.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
+import { startMuseWatcher } from './museWatcher.js';
 import {
   antigravityHooksFile,
   areAntigravityHooksInstalled,
@@ -419,6 +420,11 @@ async function main(): Promise<void> {
       runtime.handleHookEvent(providerId, event);
     });
 
+    // Muse has no hooks: watch its process instead (macOS, when installed).
+    const stopMuseWatcher = startMuseWatcher((providerId, event) =>
+      runtime.handleHookEvent(providerId, event),
+    );
+
     // onSetHooksEnabled side effect: install/uninstall the named provider's
     // hooks when the user toggles in the UI (or answers the consent ask).
     // Captures config from the outer scope after server.start().
@@ -603,6 +609,7 @@ async function main(): Promise<void> {
       // With the PTY host, stop, not dispose: the saved list keeps whoever is
       // still running, for the next server to reattach. In process, dispose:
       // every terminal is gone, and the next server starts with no agents.
+      stopMuseWatcher?.();
       if (args.ptyHost) runtime.stop();
       else runtime.dispose();
       server.stop();

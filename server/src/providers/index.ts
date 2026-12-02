@@ -15,6 +15,7 @@ import type { HookProvider } from '../../../core/src/provider.js';
 import { antigravityProvider } from './hook/antigravity/antigravity.js';
 import { claudeProvider } from './hook/claude/claude.js';
 import { codexProvider } from './hook/codex/codex.js';
+import { museProvider } from './hook/muse/muse.js';
 
 export { claudeProvider };
 export { copyHookScript } from './hook/claude/claudeHookInstaller.js';
@@ -28,8 +29,12 @@ export const hookProviders: readonly HookProvider[] = [claudeProvider];
  *  in-app consent gate only knows Claude); their hooks are installed
  *  explicitly with `pixel-agents hooks install <id>`. Their events are routed
  *  by id through `eventProviderById`. */
-export { antigravityProvider, codexProvider };
-export const externalHookProviders: readonly HookProvider[] = [codexProvider, antigravityProvider];
+export { antigravityProvider, codexProvider, museProvider };
+export const externalHookProviders: readonly HookProvider[] = [
+  codexProvider,
+  antigravityProvider,
+  museProvider,
+];
 
 /** Provider that normalizes events POSTed to /api/hooks/:providerId. */
 export function eventProviderById(id: string): HookProvider | undefined {
